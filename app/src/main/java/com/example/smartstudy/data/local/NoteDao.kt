@@ -17,6 +17,6 @@ interface NoteDao {
     @Query("SELECT COUNT(*) FROM notes")
     suspend fun getSessionCount(): Int
 
-    @Query("SELECT AVG(quizScore) FROM notes WHERE quizScore > 0")
+    @Query("SELECT COALESCE(AVG(quizScore), 0) FROM notes")
     suspend fun getAverageScore(): Float
 }

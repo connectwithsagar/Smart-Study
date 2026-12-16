@@ -1,151 +1,93 @@
 package com.example.smartstudy.ai
 
-import java.util.*
-import kotlin.math.log10
+import java.util.Locale
 
+/** Deterministic, extractive English-oriented study tools; no network requests. */
 object AIBrain {
+    const val MAX_TEXT_LENGTH = 20_000
+    private val stopWords = """
+        the and is of to in that it with as for was on are by at be this from or
+        had an they which you were has have can will would should could their
+        about into there these those than then when where what who how also such
+        some many more most each only very your because but not been being
+    """.trimIndent().split(Regex("\\s+")).toSet()
+    private val word = Regex("[\\p{L}][\\p{L}\\p{N}'’\\-]*")
 
-    private val stopWords = setOf(
-        "the", "and", "is", "of", "to", "in", "that", "it", "with", "as", "for", "was", "on", "are", 
-        "by", "at", "be", "this", "from", "or", "had", "an", "they", "which", "you", "were", "has"
-    )
+    private fun normalized(value: String): String =
+        value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
 
-    /**
-     * PART 1: HYBRID SUMMARIZATION
-     */
-    fun summarize(text: String, title: String? = null, targetSentences: Int = 3): String {
-        val sentences = text.split(Regex("(?<=[.!?])\\s+")).filter { it.length > 20 }
-        if (sentences.size <= targetSentences) return text
+    private fun tokens(text: String): List<String> =
+        word.findAll(text).map { normalized(it.value) }.filter {
+            it.length >= 3 && it !in stopWords
+        }.toList()
 
-        val wordFrequencies = mutableMapOf<String, Int>()
-        val words = text.lowercase().split(Regex("\\W+")).filter { it !in stopWords && it.length > 2 }
-        
-        words.forEach { word -> wordFrequencies[word] = wordFrequencies.getOrDefault(word, 0) + 1 }
+    private fun sentences(text: String): List<String> =
+        text.trim().split(Regex("(?<=[.!?])\\s+|[\\r\\n]+"))
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct()
 
-        val sentenceScores = mutableMapOf<Int, Double>()
-        sentences.forEachIndexed { index, sentence ->
-            var score = 0.0
-            val sentenceWords = sentence.lowercase().split(Regex("\\W+"))
-            
-            sentenceWords.forEach { word ->
-                score += wordFrequencies.getOrDefault(word, 0)
-            }
+    private fun frequencies(text: String): Map<String, Int> =
+        tokens(text).groupingBy { it }.eachCount()
 
-            val positionWeight = when {
-                index == 0 -> 2.0
-                index == sentences.size - 1 -> 1.5
-                else -> 1.0
-            }
-            score *= positionWeight
-
-            title?.let {
-                val titleWords = it.lowercase().split(Regex("\\W+")).toSet()
-                val overlap = sentenceWords.intersect(titleWords).size
-                score += (overlap * 5.0)
-            }
-
-            sentenceScores[index] = score / sentenceWords.size
-        }
-
-        return sentenceScores.entries
-            .sortedByDescending { it.value }
-            .take(targetSentences)
-            .sortedBy { it.key }
-            .joinToString(" ") { sentences[it.key] }
+    private fun validate(text: String) {
+        require(text.isNotBlank()) { "Enter some notes first." }
+        require(text.length <= MAX_TEXT_LENGTH) { "Keep notes below 20,000 characters." }
     }
 
-    /**
-     * PART 2: SMART KEYWORD EXTRACTION
-     */
+    fun summarize(text: String, targetSentences: Int = 3): String {
+        validate(text)
+        require(targetSentences in 1..10)
+        val parts = sentences(text)
+        val freq = frequencies(text)
+        return parts.withIndex().sortedWith(
+            compareByDescending<IndexedValue<String>> {
+                val terms = tokens(it.value)
+                if (terms.isEmpty()) 0.0 else terms.sumOf { t -> freq[t] ?: 0 }.toDouble() / terms.size
+            }.thenBy { it.index }
+        ).take(targetSentences).sortedBy { it.index }.joinToString(" ") { it.value }
+    }
+
     fun extractKeywords(text: String): List<String> {
-        val wordFrequencies = mutableMapOf<String, Int>()
-        val words = text.split(Regex("\\s+"))
-        
-        words.forEach { rawWord ->
-            val clean = rawWord.lowercase().replace(Regex("\\W"), "")
-            if (clean.length > 4 && clean !in stopWords) {
-                var weight = 1
-                if (rawWord.isNotEmpty() && rawWord[0].isUpperCase()) weight = 2
-                wordFrequencies[clean] = wordFrequencies.getOrDefault(clean, 0) + weight
-            }
-        }
-
-        return wordFrequencies.entries
-            .sortedByDescending { it.value }
-            .take(10)
-            .map { it.key }
+        validate(text)
+        return frequencies(text).entries.sortedWith(
+            compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }
+        ).take(10).map { it.key }
     }
 
-    /**
-     * PART 3: CONTEXT-AWARE QUIZ GENERATOR
-     */
     fun generateQuiz(text: String, keywords: List<String>): List<Question> {
-        val sentences = text.split(Regex("(?<=[.!?])\\s+")).filter { it.length > 40 }
-        val quiz = mutableListOf<Question>()
-
-        sentences.forEach { sentence ->
-            val foundKeyword = keywords.find { sentence.contains(it, ignoreCase = true) }
-            
-            if (foundKeyword != null && quiz.size < 10) {
-                val rand = Random().nextInt(3)
-                when (rand) {
-                    0 -> quiz.add(createMCQ(sentence, foundKeyword, keywords))
-                    1 -> quiz.add(createFillBlank(sentence, foundKeyword))
-                    2 -> quiz.add(createConceptual(sentence))
-                }
-            }
-        }
-        return quiz.shuffled()
+        validate(text)
+        val terms = keywords.map(::normalized).distinct().filter { it.length >= 3 }
+        val used = mutableSetOf<String>()
+        return sentences(text).mapNotNull { sentence ->
+            // Require a complete token and exclude very long snippets on a phone screen.
+            if (sentence.length !in 15..350) return@mapNotNull null
+            val matches = word.findAll(sentence).toList()
+            val answer = terms.firstOrNull { term ->
+                term !in used && matches.any { normalized(it.value) == term }
+            } ?: return@mapNotNull null
+            val occurrence = matches.first { normalized(it.value) == answer }
+            val prompt = sentence.replaceRange(occurrence.range, "_____")
+            if (word.findAll(prompt).any { normalized(it.value) == answer }) return@mapNotNull null
+            used.add(answer)
+            val distractors = terms.filter { it != answer }.take(3)
+            val isMcq = distractors.size == 3 && used.size % 2 == 1
+            val choices = if (isMcq) (distractors + answer).sorted() else emptyList()
+            Question(
+                type = if (isMcq) QuestionType.MCQ else QuestionType.FILL_BLANK,
+                questionText = prompt, correctAnswer = answer, options = choices,
+                difficulty = if (isMcq) Difficulty.MEDIUM else Difficulty.EASY,
+                weight = 1
+            )
+        }.take(10)
     }
 
-    private fun createMCQ(sentence: String, answer: String, allKeywords: List<String>): Question {
-        val distractors = allKeywords.filter { it != answer }.shuffled().take(3).toMutableList()
-        while (distractors.size < 3) distractors.add("Concept ${distractors.size}")
-        
-        return Question(
-            type = QuestionType.MCQ,
-            questionText = sentence.replace(answer, "_____", ignoreCase = true),
-            correctAnswer = answer,
-            options = (distractors + answer).shuffled(),
-            difficulty = Difficulty.MEDIUM,
-            weight = 10
-        )
+    fun process(text: String): StudySummary {
+        validate(text)
+        val clean = text.trim()
+        val keywords = extractKeywords(clean)
+        return StudySummary(clean, summarize(clean), keywords, generateQuiz(clean, keywords))
     }
 
-    private fun createFillBlank(sentence: String, answer: String): Question {
-        return Question(
-            type = QuestionType.FILL_BLANK,
-            questionText = sentence.replace(answer, "_____", ignoreCase = true),
-            correctAnswer = answer,
-            difficulty = Difficulty.EASY,
-            weight = 5
-        )
-    }
-
-    private fun createConceptual(sentence: String): Question {
-        return Question(
-            type = QuestionType.SHORT_ANSWER,
-            questionText = "Explain the context of: \"$sentence\"",
-            correctAnswer = "Analysis required",
-            difficulty = Difficulty.HARD,
-            weight = 20
-        )
-    }
-
-    /**
-     * PART 4: SMART SCORING SYSTEM
-     */
-    fun calculateScore(isCorrect: Boolean, difficulty: Difficulty, timeTakenSeconds: Int, maxTimeSeconds: Int = 30): Int {
-        if (!isCorrect) return 0
-        val basePoints = when(difficulty) {
-            Difficulty.EASY -> 10
-            Difficulty.MEDIUM -> 20
-            Difficulty.HARD -> 40
-        }
-        val timeBonus = if (timeTakenSeconds < maxTimeSeconds) {
-            val ratio = (maxTimeSeconds - timeTakenSeconds).toDouble() / maxTimeSeconds
-            (basePoints * 0.5 * ratio).toInt()
-        } else 0
-        return basePoints + timeBonus
-    }
+    fun isCorrect(question: Question, answer: String): Boolean =
+        question.type != QuestionType.SHORT_ANSWER && answer.isNotBlank() &&
+            normalized(answer) == normalized(question.correctAnswer)
 }

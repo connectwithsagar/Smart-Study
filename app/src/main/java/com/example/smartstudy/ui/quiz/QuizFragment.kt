@@ -1,159 +1,110 @@
 package com.example.smartstudy.ui.quiz
 
 import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
+import android.view.*
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.navigation.fragment.findNavController
 import com.example.smartstudy.R
+import com.example.smartstudy.ai.QuestionType
 import com.example.smartstudy.data.local.AppDatabase
-import com.example.smartstudy.data.local.NoteEntity
 import com.example.smartstudy.databinding.FragmentQuizBinding
 import com.example.smartstudy.ui.scan.ScanViewModel
-import com.example.smartstudy.ai.Question
-import com.example.smartstudy.ai.QuestionType
 import com.google.android.material.button.MaterialButton
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 
 class QuizFragment : Fragment() {
-
     private var _binding: FragmentQuizBinding? = null
     private val binding get() = _binding!!
+    private val study: ScanViewModel by activityViewModels()
+    private var selected: String? = null
 
-    private val viewModel: ScanViewModel by activityViewModels()
-    private var questions = listOf<Question>()
-    private var currentQuestionIndex = 0
-    private var score = 0
-    private var selectedOption: String? = null
-
-    override fun onCreateView(
-        inflater: LayoutInflater, container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentQuizBinding.inflate(inflater, container, false)
         return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        
-        // Get questions from the AI Summary result (com.example.smartstudy.ai.Question)
-        val summary = viewModel.studySummary.value
-        questions = summary?.questions ?: emptyList()
-
-        if (questions.isEmpty()) {
-            Toast.makeText(context, "No quiz available for this scan.", Toast.LENGTH_SHORT).show()
+        val session = study.quizSession
+        if (session == null || session.questions.isEmpty()) {
+            Toast.makeText(context, "Prepare notes to start a quiz.", Toast.LENGTH_SHORT).show()
             findNavController().navigateUp()
             return
         }
-
-        displayQuestion()
-
+        val dao = AppDatabase.getDatabase(requireContext()).noteDao()
         binding.btnSubmit.setOnClickListener {
-            checkAnswer()
+            if (session.complete) {
+                study.saveQuiz(dao)
+                return@setOnClickListener
+            }
+            val q = session.current ?: return@setOnClickListener
+            val answer = if (q.type == QuestionType.MCQ) selected.orEmpty() else binding.etAnswer.text.toString()
+            val correct = session.submit(answer)
+            if (correct == null) {
+                Toast.makeText(context, "Select or enter an answer.", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, if (correct) "Correct!" else "Answer: ${q.correctAnswer}", Toast.LENGTH_SHORT).show()
+                display()
+                if (session.complete) study.saveQuiz(dao)
+            }
         }
-    }
-
-    private fun displayQuestion() {
-        selectedOption = null
-        val q = questions[currentQuestionIndex]
-        binding.tvQuestionCount.text = "Question ${currentQuestionIndex + 1}/${questions.size}"
-        binding.quizProgress.progress = (((currentQuestionIndex + 1).toFloat() / questions.size) * 100).toInt()
-        binding.tvQuestionText.text = q.questionText
-
-        binding.optionsContainer.removeAllViews()
-        when (q.type) {
-            QuestionType.MCQ -> {
-                binding.tilAnswer.visibility = View.GONE
-                binding.optionsContainer.visibility = View.VISIBLE
-                q.options.forEach { option ->
-                    val btn = MaterialButton(requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
-                    btn.text = option
-                    btn.isCheckable = true
-                    btn.setOnClickListener { selectOption(btn) }
-                    binding.optionsContainer.addView(btn)
+        display()
+        study.saveState.observe(viewLifecycleOwner) { status ->
+            if (!session.complete) return@observe
+            binding.btnSubmit.isEnabled = status != ScanViewModel.SaveState.SAVING
+            binding.btnSubmit.text = when (status) {
+                ScanViewModel.SaveState.SAVING -> "Saving…"
+                ScanViewModel.SaveState.FAILED -> "Retry saving"
+                ScanViewModel.SaveState.SAVED -> "Saved"
+                else -> "Save result"
+            }
+            if (status == ScanViewModel.SaveState.SAVED && findNavController().currentDestination?.id == R.id.quizFragment) {
+                Toast.makeText(context, "Quiz saved: ${session.percentage}%", Toast.LENGTH_LONG).show()
+                if (!findNavController().popBackStack(R.id.homeFragment, false)) {
+                    findNavController().navigate(R.id.homeFragment)
                 }
-            }
-            QuestionType.FILL_BLANK, QuestionType.SHORT_ANSWER -> {
-                binding.optionsContainer.visibility = View.GONE
-                binding.tilAnswer.visibility = View.VISIBLE
-                binding.etAnswer.text?.clear()
-                binding.tilAnswer.hint = if (q.type == QuestionType.FILL_BLANK) "Fill the blank" else "Your answer"
+                study.clearResults()
             }
         }
+        if (session.complete && study.saveState.value == ScanViewModel.SaveState.IDLE) study.saveQuiz(dao)
     }
 
-    private fun selectOption(button: MaterialButton) {
-        for (i in 0 until binding.optionsContainer.childCount) {
-            val child = binding.optionsContainer.getChildAt(i) as MaterialButton
-            child.isChecked = false
-            child.setStrokeColorResource(R.color.outline)
-        }
-        button.isChecked = true
-        button.setStrokeColorResource(R.color.primary)
-        selectedOption = button.text.toString()
-    }
-
-    private fun checkAnswer() {
-        val q = questions[currentQuestionIndex]
-        val userAnswer = if (q.type == QuestionType.MCQ) {
-            selectedOption ?: ""
-        } else {
-            binding.etAnswer.text.toString()
-        }
-
-        if (userAnswer.isBlank()) {
-            Toast.makeText(context, "Please select or type an answer", Toast.LENGTH_SHORT).show()
+    private fun display() {
+        val session = study.quizSession ?: return
+        selected = null
+        binding.quizProgress.progress = session.answered * 100 / session.questions.size
+        binding.optionsContainer.removeAllViews()
+        binding.etAnswer.text?.clear()
+        val q = session.current
+        if (q == null) {
+            binding.tvQuestionCount.text = "Quiz complete"
+            binding.tvQuestionText.text = "${session.correct} of ${session.questions.size} correct · ${session.percentage}%"
+            binding.optionsContainer.visibility = View.GONE
+            binding.tilAnswer.visibility = View.GONE
+            binding.btnSubmit.text = "Save result"
             return
         }
-
-        // Logic for SHORT_ANSWER is flexible for demo; MCQ and FILL_BLANK are exact.
-        val isCorrect = if (q.type == QuestionType.SHORT_ANSWER) {
-            userAnswer.length > 5 // Simple heuristic for hackathon
-        } else {
-            userAnswer.equals(q.correctAnswer, ignoreCase = true)
-        }
-
-        if (isCorrect) {
-            score++
-            Toast.makeText(context, "✨ Correct!", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, "❌ Wrong. Answer: ${q.correctAnswer}", Toast.LENGTH_SHORT).show()
-        }
-
-        currentQuestionIndex++
-        if (currentQuestionIndex < questions.size) {
-            displayQuestion()
-        } else {
-            saveAndFinish()
-        }
-    }
-
-    private fun saveAndFinish() {
-        val finalPercentage = (score.toFloat() / questions.size * 100).toInt()
-        val summary = viewModel.studySummary.value
-        
-        lifecycleScope.launch {
-            val db = AppDatabase.getDatabase(requireContext())
-            val note = NoteEntity(
-                rawText = summary?.originalText ?: "",
-                summary = summary?.summarizedText ?: "",
-                quizScore = finalPercentage,
-                date = System.currentTimeMillis()
-            )
-            db.noteDao().insertNote(note)
-            
-            Toast.makeText(context, "Quiz Finished! Score: $finalPercentage%", Toast.LENGTH_LONG).show()
-            findNavController().navigate(R.id.homeFragment)
+        binding.tvQuestionCount.text = "Question ${session.answered + 1} of ${session.questions.size}"
+        binding.tvQuestionText.text = q.questionText
+        binding.optionsContainer.visibility = if (q.type == QuestionType.MCQ) View.VISIBLE else View.GONE
+        binding.tilAnswer.visibility = if (q.type == QuestionType.MCQ) View.GONE else View.VISIBLE
+        q.options.forEach { option ->
+            val button = MaterialButton(requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            button.text = option
+            button.isCheckable = true
+            button.setOnClickListener {
+                selected = option
+                for (i in 0 until binding.optionsContainer.childCount) {
+                    val child = binding.optionsContainer.getChildAt(i) as MaterialButton
+                    child.isChecked = child === button
+                }
+            }
+            binding.optionsContainer.addView(button)
         }
     }
 
     override fun onDestroyView() {
-        super.onDestroyView()
         _binding = null
+        super.onDestroyView()
     }
 }

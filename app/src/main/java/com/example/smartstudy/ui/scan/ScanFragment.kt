@@ -2,13 +2,8 @@ package com.example.smartstudy.ui.scan
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.os.Bundle
-import android.util.Log
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
+import android.view.*
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
@@ -19,140 +14,93 @@ import androidx.fragment.app.activityViewModels
 import androidx.navigation.fragment.findNavController
 import com.example.smartstudy.R
 import com.example.smartstudy.databinding.FragmentScanBinding
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 class ScanFragment : Fragment() {
-
     private var _binding: FragmentScanBinding? = null
-    private val binding get() = _binding!!
-
     private var imageCapture: ImageCapture? = null
-    private lateinit var cameraExecutor: ExecutorService
-    
-    // Use activityViewModels to share the ViewModel with ResultFragment
-    private val viewModel: ScanViewModel by activityViewModels()
-
-    private val requestPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
-            startCamera()
-        } else {
-            Toast.makeText(context, "Camera permission is required", Toast.LENGTH_SHORT).show()
-        }
+    private val study: ScanViewModel by activityViewModels()
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startCamera()
+        else _binding?.tvInstruction?.text = "Camera unavailable. Enter notes manually."
     }
 
-    override fun onCreateView(
-        inflater: LayoutInflater, container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = FragmentScanBinding.inflate(inflater, container, false)
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        val binding = FragmentScanBinding.inflate(inflater, container, false)
+        _binding = binding
         return binding.root
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-
-        cameraExecutor = Executors.newSingleThreadExecutor()
-
-        if (allPermissionsGranted()) {
+        val binding = _binding ?: return
+        binding.btnCapture.isEnabled = false
+        binding.btnManual.setOnClickListener {
+            study.clearResults()
+            findNavController().navigate(R.id.action_scanFragment_to_resultFragment)
+        }
+        binding.btnCapture.setOnClickListener { capture() }
+        if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
-        } else {
-            requestPermissionLauncher.launch(Manifest.permission.CAMERA)
-        }
-
-        binding.btnCapture.setOnClickListener {
-            takePhoto()
-        }
+        } else permission.launch(Manifest.permission.CAMERA)
     }
 
     private fun startCamera() {
-        val cameraProviderFuture = ProcessCameraProvider.getInstance(requireContext())
-
-        cameraProviderFuture.addListener({
-            val cameraProvider: ProcessCameraProvider = cameraProviderFuture.get()
-
-            val preview = Preview.Builder()
-                .build()
-                .also {
-                    it.setSurfaceProvider(binding.viewFinder.surfaceProvider)
-                }
-
-            imageCapture = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .build()
-
-            val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-
+        val binding = _binding ?: return
+        val context = context ?: return
+        val provider = ProcessCameraProvider.getInstance(context)
+        provider.addListener({
+            if (_binding !== binding) return@addListener
             try {
-                cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(
-                    viewLifecycleOwner, cameraSelector, preview, imageCapture
-                )
-            } catch (exc: Exception) {
-                Log.e("ScanFragment", "Use case binding failed", exc)
+                val camera = provider.get()
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(binding.viewFinder.surfaceProvider) }
+                val capture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+                camera.unbindAll()
+                camera.bindToLifecycle(viewLifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                imageCapture = capture
+                binding.btnCapture.isEnabled = true
+            } catch (e: Exception) {
+                binding.tvInstruction.text = "Camera unavailable. Enter notes manually."
             }
-
-        }, ContextCompat.getMainExecutor(requireContext()))
+        }, ContextCompat.getMainExecutor(context))
     }
 
-    private fun takePhoto() {
-        val imageCapture = imageCapture ?: return
-
-        // Show flash animation
-        binding.vFlash.animate()
-            .alpha(1f)
-            .setDuration(50)
-            .withEndAction {
-                binding.vFlash.animate().alpha(0f).setDuration(50).start()
-            }
-            .start()
-
-        // Show loading
-        binding.loadingLayout.visibility = View.VISIBLE
+    private fun capture() {
+        val binding = _binding ?: return
+        val capture = imageCapture ?: return
+        binding.viewFinder.display?.rotation?.let { capture.targetRotation = it }
         binding.btnCapture.isEnabled = false
-
-        imageCapture.takePicture(
-            ContextCompat.getMainExecutor(requireContext()),
-            object : ImageCapture.OnImageCapturedCallback() {
-                override fun onCaptureSuccess(image: ImageProxy) {
+        binding.btnManual.isEnabled = false
+        binding.loadingLayout.visibility = View.VISIBLE
+        capture.takePicture(ContextCompat.getMainExecutor(requireContext()), object : ImageCapture.OnImageCapturedCallback() {
+            override fun onCaptureSuccess(image: ImageProxy) {
+                try {
+                    if (_binding !== binding) return
+                    val rotation = image.imageInfo.rotationDegrees
                     val bitmap = image.toBitmap()
-                    image.close()
-                    
-                    // Process the image using ML Kit via ViewModel
-                    viewModel.processImage(bitmap)
-                    
-                    // Navigate to ResultFragment immediately
+                    study.processImage(bitmap, rotation)
                     findNavController().navigate(R.id.action_scanFragment_to_resultFragment)
-                    
-                    binding.loadingLayout.visibility = View.GONE
-                    binding.btnCapture.isEnabled = true
-                }
-
-                override fun onError(exception: ImageCaptureException) {
-                    Log.e("ScanFragment", "Photo capture failed: ${exception.message}", exception)
-                    binding.loadingLayout.visibility = View.GONE
-                    binding.btnCapture.isEnabled = true
+                } catch (e: Exception) {
+                    if (_binding === binding) showCaptureError(binding)
+                } finally {
+                    image.close()
                 }
             }
-        )
+
+            override fun onError(exception: ImageCaptureException) {
+                if (_binding === binding) showCaptureError(binding)
+            }
+        })
     }
 
-    private fun ImageProxy.toBitmap(): Bitmap {
-        val buffer = planes[0].buffer
-        val bytes = ByteArray(buffer.remaining())
-        buffer.get(bytes)
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    private fun showCaptureError(binding: FragmentScanBinding) {
+        binding.loadingLayout.visibility = View.GONE
+        binding.btnCapture.isEnabled = true
+        binding.btnManual.isEnabled = true
+        Toast.makeText(context, "Unable to capture the image. Try again.", Toast.LENGTH_SHORT).show()
     }
-
-    private fun allPermissionsGranted() = ContextCompat.checkSelfPermission(
-        requireContext(), Manifest.permission.CAMERA
-    ) == PackageManager.PERMISSION_GRANTED
 
     override fun onDestroyView() {
-        super.onDestroyView()
-        cameraExecutor.shutdown()
+        imageCapture = null
         _binding = null
+        super.onDestroyView()
     }
 }

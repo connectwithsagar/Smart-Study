@@ -7,6 +7,8 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.smartstudy.data.local.AppDatabase
 import com.example.smartstudy.databinding.FragmentAnalyticsBinding
 import com.github.mikephil.charting.data.Entry
@@ -35,7 +37,8 @@ class AnalyticsFragment : Fragment() {
     private fun observeData() {
         val db = AppDatabase.getDatabase(requireContext())
         
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             db.noteDao().getAllNotes().collectLatest { notes ->
                 if (notes.isNotEmpty()) {
                     val sessionCount = notes.size
@@ -47,7 +50,12 @@ class AnalyticsFragment : Fragment() {
                     setupChart(notes.reversed().mapIndexed { index, note -> 
                         Entry(index.toFloat(), note.quizScore.toFloat()) 
                     })
+                } else {
+                    binding.tvSessionCount.text = "0"
+                    binding.tvAvgScore.text = "—"
+                    binding.lineChart.clear()
                 }
+            }
             }
         }
     }
@@ -60,7 +68,7 @@ class AnalyticsFragment : Fragment() {
             circleRadius = 5f
             setDrawCircleHole(false)
             valueTextSize = 10f
-            mode = LineDataSet.Mode.CUBIC_BEZIER
+            mode = LineDataSet.Mode.LINEAR
             setDrawFilled(true)
             fillColor = Color.parseColor("#6366F1")
             fillAlpha = 30
@@ -71,6 +79,10 @@ class AnalyticsFragment : Fragment() {
             description.isEnabled = false
             xAxis.setDrawGridLines(false)
             axisLeft.setDrawGridLines(true)
+            axisLeft.axisMinimum = 0f
+            axisLeft.axisMaximum = 100f
+            xAxis.granularity = 1f
+            xAxis.setDrawLabels(false)
             axisRight.isEnabled = false
             animateX(1000)
             invalidate()

@@ -1,55 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/background">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="24dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Welcome Back,"
-            android:textAppearance="@style/TextAppearance.Material3.TitleMedium"
-            android:textColor="@color/onSurfaceVariant" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Smart Learner"
-            android:textAppearance="@style/TextAppearance.Material3.HeadlineLarge"
-            android:textStyle="bold" />
-
-        <com.google.android.material.card.MaterialCardView
-            style="@style/PremiumCardStyle"
-            android:layout_width="match_parent"
-            android:layout_height="200dp"
-            android:layout_marginTop="24dp"
-            app:cardBackgroundColor="@color/primary">
-
-            <androidx.constraintlayout.widget.ConstraintLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:padding="24dp">
-                
-                <TextView
-                    android:id="@+id/cardTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Daily Progress"
-                    android:textColor="@color/onPrimary"
-                    android:textSize="20sp"
-                    android:textStyle="bold"
-                    app:layout_constraintStart_toStartOf="parent"
-                    app:layout_constraintTop_toTopOf="parent" />
-
-            </androidx.constraintlayout.widget.ConstraintLayout>
+    xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:background="@color/background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="Smart Study" android:textAppearance="@style/TextAppearance.Material3.HeadlineLarge"
+            android:textColor="@color/onSurface" android:textStyle="bold"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:text="Turn your notes into focused practice, offline."
+            android:textColor="@color/onSurfaceVariant" android:textAppearance="@style/TextAppearance.Material3.BodyLarge"/>
+        <com.google.android.material.card.MaterialCardView style="@style/PremiumCardStyle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="24dp" app:cardBackgroundColor="@color/primaryContainer">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:padding="24dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="Your learning progress" android:textColor="@color/onPrimaryContainer"
+                    android:textAppearance="@style/TextAppearance.Material3.TitleMedium" android:textStyle="bold"/>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="horizontal" android:layout_marginTop="20dp">
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:id="@+id/cardTitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:text="0" android:textSize="34sp" android:textStyle="bold" android:textColor="@color/onPrimaryContainer"/>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:text="Sessions" android:textColor="@color/onPrimaryContainer"/>
+                    </LinearLayout>
+                    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                        <TextView android:id="@+id/averageScore" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:text="—" android:textSize="34sp" android:textStyle="bold" android:textColor="@color/onPrimaryContainer"/>
+                        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                            android:text="Average score" android:textColor="@color/onPrimaryContainer"/>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
-
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="28dp" android:text="Start a study session"
+            android:textColor="@color/onSurface" android:textAppearance="@style/TextAppearance.Material3.TitleLarge" android:textStyle="bold"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnScanNotes"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="60dp"
+            android:layout_marginTop="12dp" android:text="Scan a page" app:icon="@android:drawable/ic_menu_camera" app:cornerRadius="16dp"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnWriteNotes" style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="60dp"
+            android:layout_marginTop="8dp" android:text="Write or paste notes" app:icon="@android:drawable/ic_menu_edit" app:cornerRadius="16dp"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/btnProgress" style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"
+            android:layout_marginTop="8dp" android:text="View quiz history"/>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:text="Notes and quiz results are stored on this device after completing a quiz."
+            android:textColor="@color/onSurfaceVariant" android:textAppearance="@style/TextAppearance.Material3.BodySmall"/>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>
